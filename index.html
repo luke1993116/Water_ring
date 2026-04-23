@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Water Ring Toss">
+<meta name="theme-color" content="#8bb1be">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon.svg">
+<title>Water Ring Toss</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+:root{
+  --safe-top:env(safe-area-inset-top,44px);
+  --safe-bottom:env(safe-area-inset-bottom,34px);
+}
+html,body{
+  width:100%;height:100%;
+  background:#8bb1be;
+  overflow:hidden;font-family:-apple-system,sans-serif;
+  touch-action:none;user-select:none;-webkit-user-select:none;
+}
+#app{position:fixed;inset:0;display:flex;flex-direction:column;z-index:1;pointer-events:none;}
+
+#header{
+  padding:calc(max(var(--safe-top), 44px) + 4px) 20px 8px;
+  display:flex;align-items:center;justify-content:space-between;z-index:10;flex-shrink:0;
+  background:transparent;
+  position:relative;
+}
+#header h1{font-size:17px;font-weight:700;color:rgba(255,255,255,.88);letter-spacing:-.3px;}
+.hbtns{display:flex;gap:8px;}
+.hbtn{
+  width:36px;height:36px;border-radius:50%;border:none;
+  background:rgba(255,255,255,.12);color:rgba(255,255,255,.7);
+  font-size:15px;display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:background .15s,transform .1s;
+  pointer-events:all;
+}
+.hbtn:active{background:rgba(255,255,255,.25);transform:scale(.9);}
+.hbtn.on{background:rgba(80,200,120,.3);color:#66dd88;}
+
+#canvas-wrap{flex:1;position:relative;overflow:hidden;min-height:0;}
+
+/* Canvas covers full screen behind all UI */
+#c{
+  position:fixed;
+  top:0;left:0;
+  width:100vw;
+  height:100vh;
+  height:100lvh;
+  display:block;
+  z-index:0;
+}
+
+#footer{
+  padding:4px 16px calc(var(--safe-bottom)+4px);
+  text-align:center;font-size:10px;color:rgba(255,255,255,.25);flex-shrink:0;
+  background:transparent;
+}
+
+/* Gyro prompt */
+#gyro-prompt{
+  position:fixed;inset:0;background:rgba(0,0,0,.75);
+  display:flex;align-items:flex-end;justify-content:center;
+  padding-bottom:calc(var(--safe-bottom)+24px);
+  z-index:50;opacity:0;pointer-events:none;transition:opacity .3s;
+}
+#gyro-prompt.show{opacity:1;pointer-events:all;}
+.gp-card{background:#2c2c2e;border-radius:22px;padding:30px 24px 22px;width:calc(100% - 32px);max-width:380px;text-align:center;}
+.gp-icon{font-size:50px;margin-bottom:14px;}
+.gp-title{font-size:21px;font-weight:700;color:#fff;margin-bottom:8px;}
+.gp-desc{font-size:14px;color:rgba(255,255,255,.5);margin-bottom:24px;line-height:1.6;}
+.gp-btn{width:100%;padding:15px;border-radius:14px;border:none;background:#30d158;color:#fff;font-size:17px;font-weight:600;cursor:pointer;margin-bottom:10px;}
+.gp-skip{background:none;border:none;color:rgba(255,255,255,.3);font-size:14px;cursor:pointer;padding:8px;}
+
+/* Install bar */
+#install-bar{
+  position:fixed;bottom:calc(var(--safe-bottom)+58px);left:50%;transform:translateX(-50%);
+  background:rgba(40,40,42,.96);border:1px solid rgba(255,255,255,.1);
+  border-radius:14px;padding:9px 14px;
+  display:flex;align-items:center;gap:10px;z-index:20;
+  max-width:calc(100% - 32px);font-size:11px;color:rgba(255,255,255,.7);
+  white-space:nowrap;animation:slideUp .4s 3s both;
+}
+@keyframes slideUp{from{opacity:0;transform:translateX(-50%) translateY(14px)}to{opacity:1;transform:translateX(-50%) translateY(0)}}
+.ib-close{background:none;border:none;color:rgba(255,255,255,.3);cursor:pointer;font-size:15px;margin-left:4px;}
+
+/* Badge */
+#badge{
+  position:absolute;bottom:calc(var(--safe-bottom)+10px);left:50%;transform:translateX(-50%);
+  background:rgba(0,0,0,.35);border-radius:20px;padding:4px 16px;
+  font-size:11px;color:rgba(255,255,255,.6);pointer-events:none;
+  white-space:nowrap;z-index:5;transition:opacity .3s;
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <div id="header">
+    <h1></h1>
+    <div class="hbtns">
+      <button class="hbtn" id="gyroBtn">📱</button>
+      <button class="hbtn" id="homeBtn">🏠</button>
+    </div>
+  </div>
+  <div id="canvas-wrap">
+    <canvas id="c"></canvas>
+    <div id="badge">静止模式 · 点击图标弹飞</div>
+  </div>
+  <div id="footer">开启陀螺仪 → 倾斜掉落 · 摇两下归位</div>
+</div>
+
+<div id="gyro-prompt">
+  <div class="gp-card">
+    <div class="gp-icon">📱</div>
+    <div class="gp-title">开启陀螺仪</div>
+    <div class="gp-desc">倾斜手机让图标像积木掉落堆叠<br>摇一下甩飞 · 摇两下归位</div>
+    <button class="gp-btn" id="gyroAllowBtn">✦ 开启陀螺仪</button>
+    <button class="gp-skip" id="gyroSkipBtn">稍后再说</button>
+  </div>
+</div>
+
+<div id="install-bar" style="display:none">
+  <span>⬆️</span><span>分享 → 添加到主屏幕</span>
+  <button class="ib-close" id="installClose">✕</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+// ─────────────────────────────────────────────
+// ICON DRAWING
+// ─────────────────────────────────────────────
+const ICONS=[
+  {label:'商店',  grad:['#1a8cff','#0055cc'], draw:drawStore},    // 0
+  {label:'音乐',  grad:['#cc44ff','#7700cc'],  draw:drawMusic},    // 1
+  {label:'相机',  grad:['#888','#444'],         draw:drawCamera},   // 2
+  {label:'时钟',  grad:['#333','#111'],          draw:drawClock},    // 3
+  {label:'天气',  grad:['#55aaee','#2277bb'],  draw:drawWeather},  // 4
+  {label:'设置',  grad:['#888','#555'],         draw:drawSettings}, // 5
+  {label:'股票',  grad:['#0d2233','#1a4466'],  draw:drawStocks},   // 6
+  {label:'视频',  grad:['#333','#111'],          draw:drawClapper},  // 7
+  {label:'地图',  grad:['#77ccff','#bbe8ff'],  draw:drawMap},      // 8
+  {label:'备忘录',grad:['#ffdd44','#ffaa00'],  draw:drawNotes},    // 9
+  {label:'播客',  grad:['#aa44ff','#6600cc'],  draw:drawPodcast},  // 10
+  {label:'通讯录',grad:['#cc9944','#885500'],  draw:drawContacts}, // 11
+  {label:'照片',  grad:['#fff','#ddd'],         draw:drawPhotos},   // 12
+  {label:'计算器',grad:['#2a2a2a','#111'],      draw:drawCalc},     // 13
+  {label:'健康',  grad:['#ff3366','#cc0044'],  draw:drawHealth},   // 14
+  {label:'钱包',  grad:['#1a1a1a','#000'],      draw:drawWallet},   // 15
+];
+
+function _rc(c,x,y,w,h,r){c.beginPath();c.moveTo(x+r,y);c.lineTo(x+w-r,y);c.quadraticCurveTo(x+w,y,x+w,y+r);c.lineTo(x+w,y+h-r);c.quadraticCurveTo(x+w,y+h,x+w-r,y+h);c.lineTo(x+r,y+h);c.quadraticCurveTo(x,y+h,x,y+h-r);c.lineTo(x,y+r);c.quadraticCurveTo(x,y,x+r,y);c.closePath();c.fill();}
+function _ci(c,cx,cy,r,col){c.beginPath();c.arc(cx,cy,r,0,Math.PI*2);c.fillStyle=col;c.fill();}
+function _ln(c,x1,y1,x2,y2,w,col){c.beginPath();c.moveTo(x1,y1);c.lineTo(x2,y2);c.strokeStyle=col;c.lineWidth=w;c.stroke();}
+
+function drawStore(c,s){c.strokeStyle='#fff';c.lineWidth=s*.07;c.lineCap='round';c.beginPath();c.arc(s*.5,s*.5,s*.3,0,Math.PI*2);c.stroke();c.beginPath();c.arc(s*.5,s*.5,s*.15,0,Math.PI*2);c.stroke();_ln(c,s*.5,s*.2,s*.5,s*.8,s*.07,'#fff');_ln(c,s*.2,s*.5,s*.8,s*.5,s*.07,'#fff');}
+function drawMusic(c,s){c.fillStyle='#fff';c.beginPath();c.ellipse(s*.36,s*.65,s*.1,s*.08,-.4,0,Math.PI*2);c.fill();c.beginPath();c.ellipse(s*.62,s*.57,s*.1,s*.08,-.4,0,Math.PI*2);c.fill();c.fillRect(s*.44,s*.28,s*.045,s*.38);c.fillRect(s*.7,s*.22,s*.045,s*.36);c.fillRect(s*.44,s*.26,s*.3,s*.07);}
+function drawCamera(c,s){c.fillStyle='#bbb';_rc(c,s*.12,s*.3,s*.76,s*.44,s*.08);c.fillStyle='#aaa';_rc(c,s*.34,s*.2,s*.2,s*.12,s*.04);_ci(c,s*.5,s*.52,s*.14,'#555');_ci(c,s*.5,s*.52,s*.1,'#333');_ci(c,s*.5,s*.52,s*.06,'#111');_ci(c,s*.43,s*.46,s*.02,'rgba(255,255,255,.5)');}
+function drawClock(c,s){_ci(c,s*.5,s*.5,s*.38,'#fff');_ci(c,s*.5,s*.5,s*.34,'#f5f5f5');for(let i=0;i<12;i++){const a=i/12*Math.PI*2-Math.PI/2,r1=i%3===0?.25:.28;_ln(c,s*(.5+Math.cos(a)*r1),s*(.5+Math.sin(a)*r1),s*(.5+Math.cos(a)*.32),s*(.5+Math.sin(a)*.32),s*.03,'#444');}c.lineCap='round';_ln(c,s*.5,s*.5,s*(.5+Math.cos(Math.PI*.5)*.18),s*(.5+Math.sin(Math.PI*.5)*.18),s*.045,'#222');_ln(c,s*.5,s*.5,s*.5,s*.22,s*.04,'#222');_ln(c,s*.5,s*.58,s*.5,s*.2,s*.025,'#f20');_ci(c,s*.5,s*.5,s*.03,'#333');}
+function drawMail(c,s){c.fillStyle='#fff';_rc(c,s*.12,s*.3,s*.76,s*.44,s*.06);c.strokeStyle='#5599ee';c.lineWidth=s*.04;c.lineJoin='round';c.beginPath();c.moveTo(s*.14,s*.32);c.lineTo(s*.5,s*.56);c.lineTo(s*.86,s*.32);c.stroke();}
+function drawMsg(c,s){c.fillStyle='#fff';c.beginPath();c.moveTo(s*.2,s*.24);c.lineTo(s*.8,s*.24);c.quadraticCurveTo(s*.88,s*.24,s*.88,s*.4);c.lineTo(s*.88,s*.62);c.quadraticCurveTo(s*.88,s*.72,s*.78,s*.72);c.lineTo(s*.42,s*.72);c.lineTo(s*.28,s*.86);c.lineTo(s*.3,s*.72);c.lineTo(s*.22,s*.72);c.quadraticCurveTo(s*.12,s*.72,s*.12,s*.62);c.lineTo(s*.12,s*.4);c.quadraticCurveTo(s*.12,s*.24,s*.2,s*.24);c.closePath();c.fill();}
+function drawPhone(c,s){c.fillStyle='#fff';c.save();c.translate(s*.5,s*.5);c.rotate(.22*Math.PI);c.beginPath();c.ellipse(-s*.14,-s*.22,s*.1,s*.17,0,0,Math.PI*2);c.fill();c.beginPath();c.ellipse(s*.14,s*.22,s*.1,s*.17,0,0,Math.PI*2);c.fill();c.fillRect(-s*.08,-s*.07,s*.16,s*.14);c.restore();}
+function drawCompass(c,s){_ci(c,s*.5,s*.5,s*.36,'rgba(100,180,255,.2)');c.strokeStyle='rgba(255,255,255,.5)';c.lineWidth=s*.04;c.beginPath();c.arc(s*.5,s*.5,s*.34,0,Math.PI*2);c.stroke();c.fillStyle='rgba(255,255,255,.5)';c.font=`bold ${s*.11}px sans-serif`;c.textAlign='center';c.fillText('N',s*.5,s*.22);c.fillText('S',s*.5,s*.86);c.fillText('E',s*.83,s*.55);c.fillText('W',s*.17,s*.55);c.save();c.translate(s*.5,s*.5);c.rotate(.6);c.fillStyle='#f42';c.beginPath();c.moveTo(0,-s*.24);c.lineTo(s*.05,0);c.lineTo(0,s*.06);c.lineTo(-s*.05,0);c.closePath();c.fill();c.fillStyle='#ddd';c.beginPath();c.moveTo(0,s*.06);c.lineTo(s*.05,0);c.lineTo(0,s*.24);c.lineTo(-s*.05,0);c.closePath();c.fill();c.restore();_ci(c,s*.5,s*.5,s*.04,'#fff');}
+function drawWeather(c,s){for(let i=0;i<8;i++){const a=i/8*Math.PI*2;_ln(c,s*(.44+Math.cos(a)*.22),s*(.46+Math.sin(a)*.22),s*(.44+Math.cos(a)*.3),s*(.46+Math.sin(a)*.3),s*.04,'#fc0');}_ci(c,s*.44,s*.46,s*.16,'#fd0');_ci(c,s*.44,s*.46,s*.11,'#fe4');c.fillStyle='#fff';c.font=`bold ${s*.16}px sans-serif`;c.textAlign='left';c.fillText('23°',s*.08,s*.86);}
+function drawSettings(c,s){const t=8;c.fillStyle='#ccc';c.beginPath();for(let i=0;i<t;i++){const a1=i/t*Math.PI*2,a2=(i+.38)/t*Math.PI*2,a3=(i+.62)/t*Math.PI*2,a4=(i+1)/t*Math.PI*2;if(i===0)c.moveTo(s*(.5+Math.cos(a1)*.22),s*(.5+Math.sin(a1)*.22));c.lineTo(s*(.5+Math.cos(a1)*.33),s*(.5+Math.sin(a1)*.33));c.arc(s*.5,s*.5,s*.33,a1,a2);c.lineTo(s*(.5+Math.cos(a3)*.22),s*(.5+Math.sin(a3)*.22));c.arc(s*.5,s*.5,s*.22,a3,a4);}c.closePath();c.fill();_ci(c,s*.5,s*.5,s*.12,'#666');}
+function drawStocks(c,s){const pts=[[.08,.72],[.22,.54],[.36,.62],[.5,.36],[.62,.48],[.75,.26],[.9,.34]];c.strokeStyle='#0cf';c.lineWidth=s*.038;c.lineJoin='round';c.lineCap='round';c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(s*x,s*y):c.moveTo(s*x,s*y));c.stroke();c.lineTo(s*.9,s*.88);c.lineTo(s*.08,s*.88);c.closePath();c.fillStyle='rgba(0,200,255,.12)';c.fill();}
+function drawClapper(c,s){c.fillStyle='#ddd';_rc(c,s*.1,s*.3,s*.8,s*.46,s*.06);c.fillStyle='#222';_rc(c,s*.1,s*.18,s*.8,s*.16,s*.05);c.fillStyle='#ddd';for(let i=0;i<4;i++){c.save();c.translate(s*(.2+i*.2),s*.19);c.rotate(-.32);c.fillRect(-s*.04,-s*.09,s*.08,s*.16);c.restore();}}
+function drawMap(c,s){c.strokeStyle='rgba(255,255,255,.8)';c.lineWidth=s*.06;c.lineJoin='round';c.beginPath();c.moveTo(s*.18,s*.1);c.lineTo(s*.5,s*.55);c.lineTo(s*.82,s*.1);c.stroke();c.beginPath();c.moveTo(s*.08,s*.9);c.lineTo(s*.5,s*.55);c.lineTo(s*.92,s*.9);c.stroke();_ci(c,s*.5,s*.36,s*.14,'#f33');_ci(c,s*.5,s*.36,s*.07,'rgba(255,255,255,.9)');c.fillStyle='#f33';c.beginPath();c.moveTo(s*.41,s*.44);c.lineTo(s*.59,s*.44);c.lineTo(s*.5,s*.6);c.closePath();c.fill();}
+function drawNotes(c,s){c.fillStyle='#fffde0';_rc(c,s*.14,s*.1,s*.72,s*.82,s*.05);[.34,.46,.58,.7,.8].forEach(y=>{_ln(c,s*.26,s*y,s*.8,s*y,s*.022,'rgba(200,160,0,.35)');});_ln(c,s*.28,s*.12,s*.28,s*.9,s*.022,'rgba(255,80,80,.45)');c.fillStyle='#8b5e3c';c.fillRect(s*.13,s*.1,s*.055,s*.82);}
+function drawPodcast(c,s){_ci(c,s*.5,s*.4,s*.2,'rgba(255,255,255,.9)');c.strokeStyle='rgba(255,255,255,.55)';c.lineWidth=s*.04;c.lineCap='round';[[.3,-.85,-.15],[.4,-.82,-.18],[.5,-.78,-.22]].forEach(([r,a1,a2])=>{c.beginPath();c.arc(s*.5,s*.4,s*r,Math.PI*a1,Math.PI*a2);c.stroke();c.beginPath();c.arc(s*.5,s*.4,s*r,Math.PI*(1-a2),Math.PI*(1-a1));c.stroke();});_ln(c,s*.5,s*.6,s*.5,s*.78,s*.04,'rgba(255,255,255,.8)');_ln(c,s*.34,s*.78,s*.66,s*.78,s*.04,'rgba(255,255,255,.8)');}
+function drawContacts(c,s){c.fillStyle='#fff';_ci(c,s*.44,s*.34,s*.15,'#fff');c.beginPath();c.arc(s*.44,s*.82,s*.26,-Math.PI,0);c.fill();['A','B','C','D','E'].forEach((l,i)=>{c.fillStyle='rgba(200,140,60,.7)';c.fillRect(s*.8,s*(.2+i*.13),s*.09,s*.1);c.fillStyle='#fff';c.font=`${s*.07}px sans-serif`;c.textAlign='center';c.fillText(l,s*.845,s*(.285+i*.13));});}
+function drawPhotos(c,s){[['#f69',0],['#f93',.52],['#fe0',1.05],['#6c3',1.57],['#39f',2.1],['#a4f',2.62],['#f36',3.14],['#f60',3.67]].forEach(([col,a])=>{c.fillStyle=col;c.beginPath();c.ellipse(s*(.5+Math.cos(a)*.2),s*(.5+Math.sin(a)*.2),s*.12,s*.19,a,0,Math.PI*2);c.fill();});_ci(c,s*.5,s*.5,s*.12,'#fe4');}
+function drawCalc(c,s){c.fillStyle='#444';_rc(c,s*.15,s*.12,s*.7,s*.78,s*.08);c.fillStyle='#1a1a1a';_rc(c,s*.22,s*.18,s*.56,s*.2,s*.04);c.fillStyle='#afa';c.font=`${s*.15}px monospace`;c.textAlign='right';c.fillText('42',s*.74,s*.34);[['#f90','+'],[null,'−'],[null,'×'],[null,'÷'],['#888','7'],['#888','8'],['#888','9'],['#888','4'],['#888','5'],['#888','6'],['#888','1'],['#888','2'],['#888','3']].forEach(([bg,label],idx)=>{const col=idx%4,row=Math.floor(idx/4),x=s*.2+col*(s*.15+s*.035),y=s*.43+row*(s*.1+s*.035);c.fillStyle=bg||'#777';_rc(c,x,y,s*.15,s*.1,s*.025);c.fillStyle='#fff';c.font=`${s*.09}px sans-serif`;c.textAlign='center';c.fillText(label,x+s*.075,y+s*.072);});}
+function drawHealth(c,s){c.fillStyle='#fff';c.beginPath();c.moveTo(s*.5,s*.72);c.bezierCurveTo(s*.1,s*.48,s*.1,s*.22,s*.5,s*.38);c.bezierCurveTo(s*.9,s*.22,s*.9,s*.48,s*.5,s*.72);c.fill();c.strokeStyle='rgba(255,80,100,.7)';c.lineWidth=s*.04;c.lineJoin='round';c.lineCap='round';c.beginPath();c.moveTo(s*.24,s*.48);c.lineTo(s*.36,s*.48);c.lineTo(s*.42,s*.36);c.lineTo(s*.5,s*.58);c.lineTo(s*.58,s*.4);c.lineTo(s*.64,s*.48);c.lineTo(s*.76,s*.48);c.stroke();}
+function drawWallet(c,s){c.fillStyle='#666';_rc(c,s*.1,s*.28,s*.8,s*.5,s*.08);c.fillStyle='#555';_rc(c,s*.1,s*.22,s*.8,s*.12,s*.04);c.fillStyle='#777';_rc(c,s*.56,s*.38,s*.3,s*.24,s*.06);_ci(c,s*.71,s*.5,s*.08,'#999');_ci(c,s*.71,s*.5,s*.04,'#666');c.fillStyle='#fc4';_rc(c,s*.16,s*.36,s*.3,s*.16,s*.04);c.fillStyle='#4af';_rc(c,s*.16,s*.54,s*.3,s*.16,s*.04);}
+function drawGame(c,s){c.fillStyle='rgba(255,255,255,.88)';c.beginPath();c.ellipse(s*.5,s*.52,s*.38,s*.26,0,0,Math.PI*2);c.fill();_ci(c,s*.7,s*.42,s*.07,'#f42');_ci(c,s*.78,s*.52,s*.07,'#38f');_ci(c,s*.62,s*.52,s*.07,'#3c4');_ci(c,s*.7,s*.62,s*.07,'#fc0');c.fillStyle='#bbb';c.fillRect(s*.28,s*.49,s*.12,s*.04);c.fillRect(s*.32,s*.45,s*.04,s*.12);}
+function drawRain(c,s){c.fillStyle='rgba(255,255,255,.82)';c.beginPath();c.arc(s*.36,s*.44,s*.16,0,Math.PI*2);c.fill();c.beginPath();c.arc(s*.52,s*.37,s*.2,0,Math.PI*2);c.fill();c.beginPath();c.arc(s*.68,s*.44,s*.14,0,Math.PI*2);c.fill();c.fillRect(s*.2,s*.44,s*.62,s*.14);[[.3,.64,.24,.77],[.42,.66,.36,.79],[.55,.64,.49,.77],[.67,.66,.61,.79]].forEach(([x1,y1,x2,y2])=>{_ln(c,s*x1,s*y1,s*x2,s*y2,s*.035,'rgba(120,180,255,.8)');});}
+function drawBook(c,s){c.fillStyle='#fff';_rc(c,s*.2,s*.12,s*.6,s*.76,s*.05);c.fillStyle='rgba(255,120,0,.2)';c.fillRect(s*.2,s*.12,s*.055,s*.76);[.3,.4,.5,.6,.7,.78].forEach(y=>{_ln(c,s*.3,s*y,s*.74,s*y,s*.022,'rgba(0,0,0,.18)');});}
+function drawFlash(c,s){c.fillStyle='#777';_rc(c,s*.38,s*.14,s*.24,s*.58,s*.09);c.fillStyle='#fe9';c.beginPath();c.moveTo(s*.33,s*.7);c.lineTo(s*.67,s*.7);c.lineTo(s*.8,s*.9);c.lineTo(s*.2,s*.9);c.closePath();c.fill();_ci(c,s*.5,s*.8,s*.07,'#ffb');_ci(c,s*.5,s*.26,s*.07,'#999');_ci(c,s*.5,s*.26,s*.04,'#bbb');}
+
+// ─────────────────────────────────────────────
+// RING SPRITE  (36 frames, 9×4 grid, X-axis rotation)
+// Frame 0  = face-on circle
+// Frame 9  = fully flat (side-on)
+// Frame 18 = face-on again (flipped back)
+// Frame 27 = fully flat again  → full 360° cycle
+// ─────────────────────────────────────────────
+const SPRITE_COLS = 9;
+const SPRITE_ROWS = 4;
+const SPRITE_FRAMES = 36;
+const SPRITE_FRAME_SIZE = 180;
+
+const _spriteImg = new Image();
+let _spriteLoaded = false;
+_spriteImg.onload = () => { _spriteLoaded = true; console.log('[ring] sprite loaded OK', _spriteImg.width, _spriteImg.height); };
+_spriteImg.onerror = (e) => { console.error('[ring] sprite load FAILED', e); };
+_spriteImg.src = './ring_sprite.png';
+
+// Per-body tilt state — keyed by Matter body id
+// tilt: 0.0 = face-on, 0.5 = flat/side, 1.0 = face-on again (full cycle)
+// spinRate: current spin speed (tilt units per tick, signed)
+const _ringState = new Map(); // bodyId → { tilt, spinRate }
+
+function getRingState(bodyId) {
+  if (!_ringState.has(bodyId)) {
+    _ringState.set(bodyId, { tilt: 0, spinRate: 0 });
+  }
+  return _ringState.get(bodyId);
+}
+
+// Called each render frame — updates tilt physics for every icon body
+function advanceAnim() {
+  if (!iconBodies || !iconBodies.length) return;
+
+  iconBodies.forEach(b => {
+    const s = getRingState(b.id);
+    const vy  = b.velocity ? b.velocity.y : 0;
+    const vx  = b.velocity ? b.velocity.x : 0;
+    const av  = b.angularVelocity || 0;
+    const spd = Math.sqrt(vx*vx + vy*vy);
+
+    // "On floor" = body centre within 1 icon-height of the bottom wall
+    // Bottom wall sits at y = H, body radius ≈ 40px → centre stops near H-40
+    const L   = layout(W, H);
+    const sz  = b.isDock ? getDockMetrics().iconSz : L.ic;
+    // Lie flat whenever the body is truly at rest (regardless of height)
+    const veryStill = spd < 0.5 && Math.abs(av) < 0.03;
+
+    if (veryStill) {
+      // ── Lerp to nearest flat frame ──
+      // 36-frame X-axis sprite: flattest at frame 5-6 (index 4-5) and 14-15 (index 13-14), 23-24, 32-33
+      // tilt = index/36: 4.5/36=0.125, 13.5/36=0.375, 22.5/36=0.625, 31.5/36=0.875
+      const flats = [0.125, 0.375, 0.625, 0.875];
+      let best = flats[0], bestDist = 1;
+      for (const f of flats) {
+        let d = Math.abs(s.tilt - f);
+        if (d > 0.5) d = 1 - d;
+        if (d < bestDist) { bestDist = d; best = f; }
+      }
+      let diff = best - s.tilt;
+      if (diff >  0.5) diff -= 1;
+      if (diff < -0.5) diff += 1;
+      s.tilt = (s.tilt + diff * 0.30 + 1) % 1;
+      s.spinRate = 0;
+
+    } else {
+      // ── In the air: X-axis tilt driven by vertical velocity ──
+      // Falling fast → ring tilts toward flat; rising → tilts toward upright
+      const spinDrive = vy * 0.006;  // purely vy-driven, no Z-axis av
+      s.spinRate += spinDrive;
+      s.spinRate *= 0.92;
+
+      // Magnet: extra spin when being attracted
+      if (magnetActive) {
+        const dx   = magnetX - b.position.x;
+        const dy   = magnetY - b.position.y;
+        const dist = Math.sqrt(dx*dx + dy*dy) + 1;
+        const pull = Math.min(spd / 60, 0.020);
+        s.spinRate += pull * (1 - dist / Math.max(W, H));
+      }
+
+      s.spinRate = Math.max(-0.06, Math.min(0.06, s.spinRate));
+      s.tilt = (s.tilt + s.spinRate + 1) % 1;
+    }
+  });
+}
+
+// Map tilt [0,1) → sprite frame index
+function tiltToFrame(tilt) {
+  // tilt 0 → frame 0 (face-on), tilt 0.25 → frame 9 (flat), etc.
+  return Math.round(tilt * SPRITE_FRAMES) % SPRITE_FRAMES;
+}
+
+// Get frame for a body
+function getBodyFrame(body) {
+  const s = getRingState(body.id);
+  return tiltToFrame(s.tilt);
+}
+
+// Dummy iconCache — not used for drawing anymore, kept for reflection compat
+const IR = 180;
+function buildIconCanvas(icon) {
+  const oc = document.createElement('canvas');
+  oc.width = oc.height = IR;
+  return oc;
+}
+// Grid icons first
+const iconCache = ICONS.map(buildIconCanvas);
+// Dock icons defined here (MUST be after draw functions above)
+const DOCK_DEFS = [
+  {label:'消息',  grad:['#33cc44','#1a8829'],  draw:drawMsg},
+  {label:'电话',  grad:['#44cc44','#228822'],  draw:drawPhone},
+  {label:'邮件',  grad:['#55aaff','#1a66cc'],  draw:drawMail},
+  {label:'导航',  grad:['#3399ff','#1155bb'],  draw:drawCompass},
+];
+const DOCK_ICONS = [16, 17, 18, 19];
+DOCK_DEFS.forEach(icon => iconCache.push(buildIconCanvas(icon)));
+
+// ─────────────────────────────────────────────
+// LAYOUT  (iPhone grid spec)
+// ─────────────────────────────────────────────
+const COLS=4;
+function layout(cw, ch){
+  const sc = Math.min(cw / 390, 1.3);
+  const ic  = Math.round(60 * sc);
+  const hg  = Math.round(18 * sc);
+  const vg  = Math.round(14 * sc);
+  const lh  = Math.round(20 * sc);
+  const top = Math.round(90 * sc);  // below status bar + header buttons
+  return { ic, hg, vg, lh, top, sc };
+}
+function homePos(cw, ch){
+  const L = layout(cw, ch);
+  const totalW = COLS * L.ic + (COLS-1) * L.hg;
+  const sx = (cw - totalW) / 2 + L.ic / 2;
+  const sy = L.top + L.ic / 2;
+  const cellH = L.ic + L.lh + L.vg;
+  // First 24 icons in grid
+  const gridPos = ICONS.map((_,i) => ({
+    x: sx + (i % COLS) * (L.ic + L.hg),
+    y: sy + Math.floor(i / COLS) * cellH
+  }));
+  return gridPos;
+}
+// Home positions for dock icons (bottom row)
+function dockHomePos(cw, ch){
+  const dm = getDockMetrics();
+  return DOCK_ICONS.map((_, i) => ({
+    x: dm.dockX + dm.pad + i*(dm.iconSz+dm.gap) + dm.iconSz/2,
+    y: dm.dockY + dm.pad + dm.iconSz/2
+  }));
+}
+
+// ─────────────────────────────────────────────
+// MATTER.JS
+// ─────────────────────────────────────────────
+const {Engine,Runner,Bodies,Body,World,Events,Mouse,MouseConstraint,Composite}=Matter;
+
+let engine, mRunner, iconBodies=[], walls=[];
+let W, H;
+let gyroOn=false, gyroListenerAdded=false;
+let magnetActive=false, magnetX=0, magnetY=0;
+let mode='grid'; // 'grid' | 'physics' | 'homing'
+
+const canvas=document.getElementById('c');
+const ctx=canvas.getContext('2d');
+const wrap=document.getElementById('canvas-wrap');
+
+// ─── Canvas sizing ───────────────────────────
+function sizeCanvas(){
+  // canvas is position:fixed 100vw x 100vh — use window dimensions
+  W = window.innerWidth;
+  H = window.innerHeight;
+  canvas.width  = Math.round(W * devicePixelRatio);
+  canvas.height = Math.round(H * devicePixelRatio);
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+}
+
+
+
+
+function drawWallpaper() {
+  // Pure dark background — ring sprites need clean black canvas
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a0a12');
+  g.addColorStop(0.5, '#060810');
+  g.addColorStop(1, '#08080e');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, W, H);
+}
+
+function getDockMetrics() {
+  const sc = Math.min(W/390, 1.3);
+  const iconSz = Math.round(62*sc);
+  const gap    = Math.round(18*sc);
+  const pad    = Math.round(14*sc);
+  const dockH  = iconSz + pad*2 + Math.round(4*sc);
+  const dockW  = 4*iconSz + 3*gap + pad*2;
+  const dockX  = (W - dockW) / 2;
+  // 留出底部安全区：home indicator ~34px
+  const safeB  = Math.round(34 * sc);
+  const dockY  = H - dockH - safeB;
+  return { iconSz, gap, pad, dockH, dockW, dockX, dockY, sc };
+}
+
+function drawDock() {
+  const m = getDockMetrics();
+  const { iconSz, gap, pad, dockH, dockW, dockX, dockY, sc } = m;
+  const r = Math.round(20*sc);
+
+  // Build rounded rect path helper
+  function dockPath() {
+    ctx.beginPath();
+    ctx.moveTo(dockX+r, dockY);
+    ctx.lineTo(dockX+dockW-r, dockY);
+    ctx.quadraticCurveTo(dockX+dockW, dockY, dockX+dockW, dockY+r);
+    ctx.lineTo(dockX+dockW, dockY+dockH-r);
+    ctx.quadraticCurveTo(dockX+dockW, dockY+dockH, dockX+dockW-r, dockY+dockH);
+    ctx.lineTo(dockX+r, dockY+dockH);
+    ctx.quadraticCurveTo(dockX, dockY+dockH, dockX, dockY+dockH-r);
+    ctx.lineTo(dockX, dockY+r);
+    ctx.quadraticCurveTo(dockX, dockY, dockX+r, dockY);
+    ctx.closePath();
+  }
+
+  // Fill — no clip needed, just fill the path
+  const dg = ctx.createLinearGradient(dockX, dockY, dockX, dockY+dockH);
+  dg.addColorStop(0,   'rgba(255,255,255,0.22)');
+  dg.addColorStop(0.5, 'rgba(200,220,255,0.14)');
+  dg.addColorStop(1,   'rgba(180,200,255,0.10)');
+  dockPath();
+  ctx.fillStyle = dg;
+  ctx.fill();
+
+  // Stroke border
+  dockPath();
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+// Draw reflection for a physics icon when it's inside dock zone
+function drawIconReflection(iconIdx, ix, iy, iconSz, body) {
+  if (!_spriteLoaded) return; // skip reflection if sprite not loaded
+  const refH = Math.round(iconSz * 0.40);
+
+  // Draw the sprite frame to a temp canvas first
+  const frame = body ? getBodyFrame(body) : 0;
+  const sc = frame % SPRITE_COLS;
+  const sr2 = Math.floor(frame / SPRITE_COLS);
+  const sx = sc * SPRITE_FRAME_SIZE;
+  const sy = sr2 * SPRITE_FRAME_SIZE;
+
+  const oc = document.createElement('canvas');
+  oc.width = iconSz; oc.height = iconSz;
+  const oc2 = oc.getContext('2d');
+  oc2.drawImage(_spriteImg, sx, sy, SPRITE_FRAME_SIZE, SPRITE_FRAME_SIZE, 0, 0, iconSz, iconSz);
+
+  // Flip + fade
+  const ref = document.createElement('canvas');
+  ref.width = iconSz; ref.height = refH;
+  const rc = ref.getContext('2d');
+  rc.save();
+  rc.translate(0, refH);
+  rc.scale(1, -1);
+  rc.drawImage(oc, 0, refH - iconSz, iconSz, iconSz);
+  rc.restore();
+  const rfg = rc.createLinearGradient(0, 0, 0, refH);
+  rfg.addColorStop(0,   'rgba(0,0,0,0.28)');
+  rfg.addColorStop(0.5, 'rgba(0,0,0,0.08)');
+  rfg.addColorStop(1,   'rgba(0,0,0,0)');
+  rc.globalCompositeOperation = 'destination-in';
+  rc.fillStyle = rfg;
+  rc.fillRect(0, 0, iconSz, refH);
+  ctx.drawImage(ref, ix - iconSz/2, iy + iconSz*0.50, iconSz, refH);
+}
+
+// ─── Draw one icon (physics-driven sprite) ───
+// body: Matter body (has .id for ring state) — pass null for static grid icons
+function drawIcon(idx, x, y, size, angle, alpha, body){
+  ctx.save();
+  ctx.globalAlpha = alpha ?? 1;
+  ctx.translate(x, y);
+  ctx.rotate(angle ?? 0);
+
+  if (_spriteLoaded) {
+    // Choose frame: physics body → tilt-based, static grid → face-on (frame 0)
+    let frame = 0;
+    if (body) {
+      frame = getBodyFrame(body);
+    }
+    const sc = frame % SPRITE_COLS;
+    const sr = Math.floor(frame / SPRITE_COLS);
+    const sx = sc * SPRITE_FRAME_SIZE;
+    const sy = sr * SPRITE_FRAME_SIZE;
+
+    // Use 'screen' blend: black (0,0,0) → invisible, bright green → visible
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.shadowColor = 'rgba(0,255,60,0.6)';
+    ctx.shadowBlur = size * 0.3;
+    ctx.drawImage(_spriteImg,
+      sx, sy, SPRITE_FRAME_SIZE, SPRITE_FRAME_SIZE,
+      -size/2, -size/2, size, size
+    );
+    ctx.shadowBlur = 0;
+  } else {
+    // Fallback: bright green ring while sprite loads
+    ctx.strokeStyle = '#00ff44';
+    ctx.lineWidth = size * 0.12;
+    ctx.shadowColor = '#00ff44';
+    ctx.shadowBlur = size * 0.25;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, size * 0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.restore();
+}
+
+// ─── RENDER LOOP ─────────────────────────────
+let rafId=null;
+function startRender(){
+  if(rafId) return;
+  (function loop(){
+    rafId=requestAnimationFrame(loop);
+    ctx.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
+    ctx.clearRect(0,0,W,H);
+
+    // Advance ring sprite animation
+    advanceAnim();
+
+    // Draw iOS wallpaper background every frame
+    drawWallpaper();
+
+    if(mode==='grid'){
+      // Draw dock background first
+      drawDock();
+      // Draw static grid icons
+      const homes=homePos(W,H);
+      const L=layout(W,H);
+      homes.forEach((h,i)=>drawIcon(i,h.x,h.y,L.ic,0,1));
+      // Draw dock icons statically
+      const dockHomes=dockHomePos(W,H);
+      const dm=getDockMetrics();
+      DOCK_ICONS.forEach((iconIdx,i)=>{
+        const {x,y}=dockHomes[i];
+        drawIconReflection(iconIdx,x,y,dm.iconSz,null);
+        drawIcon(iconIdx,x,y,dm.iconSz,0,1,null);
+      });
+
+    } else if(mode==='physics' || mode==='homing'){
+      const dm=getDockMetrics();
+      // Draw dock background
+      drawDock();
+      // Draw reflections for icons near dock area
+      iconBodies.forEach(b=>{
+        if(b.position.y > dm.dockY - dm.iconSz*0.3){
+          drawIconReflection(b.iconIdx,b.position.x,b.position.y,dm.iconSz,b);
+        }
+      });
+      // Draw all icons
+      const L=layout(W,H);
+      iconBodies.forEach(b=>{
+        const sz = b.isDock ? dm.iconSz : L.ic;
+        drawIcon(b.iconIdx,b.position.x,b.position.y,sz,b.angle,1,b);
+      });
+      // Draw magnet touch indicator
+      if(magnetActive){
+        const r1=28, r2=52;
+        const grad=ctx.createRadialGradient(magnetX,magnetY,r1,magnetX,magnetY,r2);
+        grad.addColorStop(0,'rgba(80,220,255,0.45)');
+        grad.addColorStop(1,'rgba(80,220,255,0)');
+        ctx.beginPath();ctx.arc(magnetX,magnetY,r2,0,Math.PI*2);
+        ctx.fillStyle=grad;ctx.fill();
+        ctx.beginPath();ctx.arc(magnetX,magnetY,r1,0,Math.PI*2);
+        ctx.strokeStyle='rgba(80,220,255,0.8)';ctx.lineWidth=2;ctx.stroke();
+      }
+    }
+  })();
+}
+
+// ─── BUILD WALLS ─────────────────────────────
+function buildWalls(){
+  walls.forEach(w=>World.remove(engine.world,w));
+  const T=80;
+  walls=[
+    Bodies.rectangle(W/2, H+T/2,  W+T*2, T, {isStatic:true,friction:.6,restitution:.3}),
+    Bodies.rectangle(W/2, -T/2,   W+T*2, T, {isStatic:true,friction:.6,restitution:.1}),
+    Bodies.rectangle(-T/2,  H/2,  T, H+T*2, {isStatic:true,friction:.6,restitution:.3}),
+    Bodies.rectangle(W+T/2, H/2,  T, H+T*2, {isStatic:true,friction:.6,restitution:.3}),
+  ];
+  World.add(engine.world,walls);
+}
+
+// ─── INIT PHYSICS ────────────────────────────
+function initPhysics(){
+  if(engine){
+    // Already exists — just rebuild walls for new size
+    buildWalls(); return;
+  }
+  engine=Engine.create({gravity:{x:0,y:1,scale:0.0018}});
+  mRunner=Runner.create();
+  Runner.run(mRunner,engine);
+  buildWalls();
+
+  // Place icon bodies at home positions (grid + dock)
+  const homes=homePos(W,H);
+  const dockHomes=dockHomePos(W,H);
+  const L=layout(W,H);
+  const dm=getDockMetrics();
+
+  // Grid icons — frictionAir higher so they settle faster; inertia=Infinity locks Z-rotation
+  const gridBodies=ICONS.map((_,i)=>{
+    const b=Bodies.rectangle(homes[i].x,homes[i].y,L.ic,L.ic,{
+      restitution:.35, friction:.6, frictionAir:.035, density:.002,
+    });
+    Body.setInertia(b, Infinity); // no Z-axis spin — X-axis tilt handled by sprite animation
+    b.iconIdx=i; b.isDock=false;
+    return b;
+  });
+
+  // Dock icons
+  const dockBodies=DOCK_ICONS.map((iconIdx,i)=>{
+    const b=Bodies.rectangle(dockHomes[i].x,dockHomes[i].y,dm.iconSz,dm.iconSz,{
+      restitution:.35, friction:.6, frictionAir:.035, density:.002,
+    });
+    Body.setInertia(b, Infinity);
+    b.iconIdx=iconIdx; b.isDock=true; b.dockSlot=i;
+    return b;
+  });
+
+  iconBodies=[...gridBodies,...dockBodies];
+  World.add(engine.world,iconBodies);
+
+
+  // Magnet force applied each tick
+  Events.on(engine,'beforeUpdate',()=>{
+    if(!magnetActive || !iconBodies.length) return;
+    iconBodies.forEach(b=>{
+      const dx=magnetX-b.position.x, dy=magnetY-b.position.y;
+      const dist=Math.sqrt(dx*dx+dy*dy)+1;
+      const f=0.027; // ~30x gravity
+      Body.applyForce(b,b.position,{x:(dx/dist)*f*b.mass,y:(dy/dist)*f*b.mass});
+    });
+  });
+
+  // Collision haptic feedback
+  // Android: navigator.vibrate() works perfectly.
+  // iOS: Taptic Engine cannot be triggered from JS/PWA — requires native Swift
+  //      UIImpactFeedbackGenerator. No workaround exists in Safari/WKWebView PWA.
+  let lastHapticTime = 0;
+  function hapticClick(strength) {
+    if (!navigator.vibrate) return; // iOS: silently skip
+    const now = Date.now();
+    if (now - lastHapticTime < 30) return; // throttle ~33/sec max
+    lastHapticTime = now;
+    // Short grain: 8ms light, 14ms medium, 20ms hard
+    const ms = strength > 2 ? 20 : strength > 1 ? 14 : 8;
+    navigator.vibrate(ms);
+  }
+
+  Events.on(engine,'collisionStart',ev=>{
+    ev.pairs.forEach(pair=>{
+      const aIsIcon = pair.bodyA.iconIdx !== undefined;
+      const bIsIcon = pair.bodyB.iconIdx !== undefined;
+      if (!aIsIcon && !bIsIcon) return; // ignore wall-wall
+      const vA = pair.bodyA.speed || 0;
+      const vB = pair.bodyB.speed || 0;
+      const strength = Math.min((vA + vB) / 4, 4);
+      if (strength < 0.4) return; // ignore micro-grazes
+      hapticClick(strength);
+    });
+  });
+
+  // Note: no MouseConstraint — we handle touch via document-level magnet events
+  canvas.addEventListener('wheel',e=>e.preventDefault(),{passive:false});
+}
+
+// ─── SWITCH TO PHYSICS MODE ──────────────────
+// Icons are already at home positions in the physics world.
+// Just switch gravity on and set mode.
+function goPhysics(){
+  if(!engine) initPhysics();
+  const homes=homePos(W,H);
+  const dockHomes=dockHomePos(W,H);
+  iconBodies.forEach((b,i)=>{
+    const pos = b.isDock ? dockHomes[b.dockSlot] : homes[i];
+    Body.setPosition(b,{x:pos.x,y:pos.y});
+    Body.setVelocity(b,{x:0,y:0});
+    Body.setAngle(b,0);
+    Body.setAngularVelocity(b,0);
+  });
+  mode='physics';
+  engine.gravity.x=0;
+  engine.gravity.y=1;
+  // All rings start face-on (frame 1 = tilt 0), spin kicks in as they fall
+  iconBodies.forEach(b=>{
+    _ringState.set(b.id, { tilt: 0, spinRate: 0 });
+  });
+  setBadge('重力模式 · 倾斜手机','rgba(255,255,255,.5)');
+}
+
+// ─── HOME (spring back) ──────────────────────
+let homingUnsub=null, homingTimeout=null;
+function goHome(){
+  if(mode==='homing') return;
+  mode='homing';
+  magnetActive=false;
+  engine.gravity.x=0; engine.gravity.y=0;
+  const targets=homePos(W,H);
+  const dockHomes=dockHomePos(W,H);
+  setBadge('🏠 归位中…','rgba(255,210,60,.9)');
+  if(homingUnsub){Events.off(engine,'beforeUpdate',homingUnsub);homingUnsub=null;}
+  clearTimeout(homingTimeout);
+  let ticks=0;
+  homingUnsub=()=>{
+    ticks++;
+    let done=true;
+    iconBodies.forEach((b,i)=>{
+      const home = b.isDock ? dockHomes[b.dockSlot] : targets[i];
+      const dx=home.x-b.position.x, dy=home.y-b.position.y;
+      Body.applyForce(b,b.position,{x:dx*.009,y:dy*.009});
+      Body.setVelocity(b,{x:b.velocity.x*.82,y:b.velocity.y*.82});
+      Body.setAngularVelocity(b,b.angularVelocity*.75);
+      Body.setAngle(b,b.angle*.88);
+      if(Math.sqrt(dx*dx+dy*dy)>2||Math.abs(b.velocity.x)+Math.abs(b.velocity.y)>.3) done=false;
+    });
+    if(done||ticks>180) finishHoming(targets);
+  };
+  Events.on(engine,'beforeUpdate',homingUnsub);
+  homingTimeout=setTimeout(()=>finishHoming(targets),3500);
+}
+function finishHoming(targets){
+  if(!homingUnsub) return;
+  Events.off(engine,'beforeUpdate',homingUnsub); homingUnsub=null;
+  clearTimeout(homingTimeout);
+  const dockHomes=dockHomePos(W,H);
+  iconBodies.forEach((b,i)=>{
+    const pos = b.isDock ? dockHomes[b.dockSlot] : targets[i];
+    Body.setPosition(b,{x:pos.x,y:pos.y});
+    Body.setVelocity(b,{x:0,y:0});
+    Body.setAngle(b,0);
+    Body.setAngularVelocity(b,0);
+    // Reset to face-on frame
+    _ringState.set(b.id, { tilt: 0, spinRate: 0 });
+  });
+  mode='physics';
+  engine.gravity.x=0;
+  engine.gravity.y=gyroOn?0:1;
+  setBadge(gyroOn?'🌀 陀螺仪':'重力模式','rgba(255,255,255,.5)');
+}
+
+// ─── SHAKE ALL ───────────────────────────────
+function shakeAll(){
+  if(!engine) return;
+  iconBodies.forEach(b=>{
+    Body.applyForce(b,b.position,{
+      x:(Math.random()-.5)*.12,
+      y:(Math.random()-.5)*.12-.05
+    });
+    Body.setAngularVelocity(b,(Math.random()-.5)*.8);
+  });
+}
+
+// ─── GYROSCOPE ───────────────────────────────
+function enableGyro(){
+  if(!gyroListenerAdded){
+    gyroListenerAdded=true;
+    // 用 devicemotion 的原始重力向量，比 deviceorientation 更准确
+    // accelerationIncludingGravity 直接给出设备坐标系中的重力分量
+    // 无论屏幕朝上/朝下/横屏/竖屏都自动正确
+    window.addEventListener('devicemotion', e => {
+      if (!gyroOn || mode === 'homing' || mode === 'magnet') return;
+      const g = e.accelerationIncludingGravity;
+      if (!g) return;
+
+      // 屏幕坐标系：右为+X，下为+Y
+      // devicemotion 坐标系：右为+x，上为+y，屏幕外为+z
+      // 所以：gravity.x = g.x（左右），gravity.y = -g.y（上下取反）
+      // g.z 决定屏幕朝向：正值=屏幕朝上，负值=屏幕朝下
+      const scale = 1 / 9.8; // 归一化到 0~1
+      engine.gravity.x =  g.x * scale;
+      engine.gravity.y = -g.y * scale;
+      // 屏幕朝下时 z 为负，重力自然已经反转（因为 g.x/g.y 本身就反了）
+      // 无需额外处理
+    });
+  }
+  gyroOn=true;
+  document.getElementById('gyroBtn').classList.add('on');
+  document.getElementById('gyroBtn').textContent='🌀';
+  // Auto-start physics immediately — no need to press 🏠
+  if(mode==='grid') goPhysics();
+  else setBadge('🌀 陀螺仪','rgba(100,220,100,.85)');
+}
+function disableGyro(){
+  gyroOn=false;
+  document.getElementById('gyroBtn').classList.remove('on');
+  document.getElementById('gyroBtn').textContent='📱';
+  if(engine&&mode==='physics'){engine.gravity.x=0;engine.gravity.y=1;}
+  if(mode==='physics') setBadge('重力模式','rgba(255,255,255,.5)');
+}
+
+// Gyro button
+const gyroBtn=document.getElementById('gyroBtn');
+const gyroPrompt=document.getElementById('gyro-prompt');
+gyroBtn.addEventListener('click',async()=>{
+  if(gyroOn){disableGyro();return;}
+  if((typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function')||
+     (typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function')){
+    gyroPrompt.classList.add('show');
+  } else {
+    enableGyro();
+  }
+});
+document.getElementById('gyroAllowBtn').addEventListener('click',async()=>{
+  gyroPrompt.classList.remove('show');
+  try{
+    // iOS 13+ 需要同时请求 deviceorientation 和 devicemotion 权限
+    if(typeof DeviceOrientationEvent!=='undefined'&&typeof DeviceOrientationEvent.requestPermission==='function'){
+      await DeviceOrientationEvent.requestPermission();
+    }
+    if(typeof DeviceMotionEvent!=='undefined'&&typeof DeviceMotionEvent.requestPermission==='function'){
+      await DeviceMotionEvent.requestPermission();
+    }
+    enableGyro();
+  }catch(e){enableGyro();}
+});
+document.getElementById('gyroSkipBtn').addEventListener('click',()=>gyroPrompt.classList.remove('show'));
+
+// Home button — switches to physics if in grid mode, else homes
+document.getElementById('homeBtn').addEventListener('click',()=>{
+  if(mode==='grid'){
+    goPhysics();
+  } else {
+    goHome();
+  }
+});
+
+// Desktop mouse gravity
+canvas.addEventListener('mousemove',e=>{
+  if(!engine||!gyroOn||mode==='homing') return;
+  // On desktop without gyro, mouse position drives gravity
+});
+
+
+// ─── MAGNET (touch to attract) ──────────────
+function getCanvasPos(e){
+  const src = e.touches ? e.touches[0] : e;
+  return { x: src.clientX, y: src.clientY };
+}
+
+// Bind to document so no overlay can block it
+document.addEventListener('touchstart',e=>{
+  // Ignore taps on header buttons
+  if(e.target.closest && e.target.closest('#header,#gyro-prompt,#install-bar')) return;
+  if(mode==='grid') goPhysics();
+  if(mode==='homing') return;
+  const p=getCanvasPos(e);
+  magnetActive=true; magnetX=p.x; magnetY=p.y;
+  setBadge('🧲 磁吸中','rgba(80,220,255,.9)');
+},{passive:true});
+document.addEventListener('touchmove',e=>{
+  if(!magnetActive) return;
+  const p=getCanvasPos(e);
+  magnetX=p.x; magnetY=p.y;
+},{passive:true});
+document.addEventListener('touchend',e=>{
+  magnetActive=false;
+  if(mode==='physics') setBadge(gyroOn?'🌀 陀螺仪':'重力模式','rgba(255,255,255,.5)');
+},{passive:true});
+// Desktop
+document.addEventListener('mousedown',e=>{
+  if(e.target.closest && e.target.closest('#header,#gyro-prompt,#install-bar')) return;
+  if(mode==='grid') goPhysics();
+  if(mode==='homing') return;
+  const p=getCanvasPos(e);
+  magnetActive=true; magnetX=p.x; magnetY=p.y;
+  setBadge('🧲 磁吸中','rgba(80,220,255,.9)');
+});
+document.addEventListener('mousemove',e=>{
+  if(!magnetActive) return;
+  const p=getCanvasPos(e);
+  magnetX=p.x; magnetY=p.y;
+});
+document.addEventListener('mouseup',()=>{
+  magnetActive=false;
+  if(mode==='physics') setBadge(gyroOn?'🌀 陀螺仪':'重力模式','rgba(255,255,255,.5)');
+});
+
+
+// ─── SHAKE DETECTION ─────────────────────────
+let lastAccel={x:0,y:0,z:0},shakeCnt=0,lastShakeT=0;
+window.addEventListener('devicemotion',e=>{
+  const a=e.accelerationIncludingGravity; if(!a) return;
+  const dx=a.x-lastAccel.x,dy=a.y-lastAccel.y,dz=a.z-lastAccel.z;
+  const mag=Math.sqrt(dx*dx+dy*dy+dz*dz);
+  lastAccel={x:a.x,y:a.y,z:a.z};
+  const now=Date.now();
+  if(mag>18&&now-lastShakeT>280){
+    lastShakeT=now; shakeCnt++;
+    if(shakeCnt>=2&&mode!=='grid'&&mode!=='homing'){
+      shakeCnt=0; goHome();
+      setTimeout(disableGyro,300);
+    } else if(shakeCnt===1&&mode==='physics'){
+      shakeAll();
+      if(!gyroOn) enableGyro();
+    }
+    setTimeout(()=>{shakeCnt=Math.max(0,shakeCnt-1);},700);
+  }
+});
+
+// ─── BADGE ───────────────────────────────────
+function setBadge(t,c){
+  const b=document.getElementById('badge');
+  b.textContent=t; b.style.color=c;
+}
+
+// ─── RESIZE ──────────────────────────────────
+window.addEventListener('resize',()=>{
+  sizeCanvas();
+  if(engine) buildWalls();
+});
+
+// ─── START ───────────────────────────────────
+sizeCanvas();
+startRender();   // Immediately draws grid (no physics yet)
+// Pre-init physics engine in background so first tap is instant
+setTimeout(()=>initPhysics(), 400);
+
+// PWA
+if(/iphone|ipad|ipod/i.test(navigator.userAgent)&&!window.navigator.standalone){
+  document.getElementById('install-bar').style.display='flex';
+  document.getElementById('installClose').addEventListener('click',e=>e.target.closest('#install-bar').style.display='none');
+}
+if('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(()=>{});
+</script>
+</body>
+</html>
